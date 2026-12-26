@@ -62,19 +62,19 @@ object CandleImageAnalyzer {
 
         val groups = mutableListOf<Pair<Int, Int>>()
         var begin = -1
-        var last = -1
+        var lastX = -1
         val maxGap = max(2, bitmap.width / 220)
         for (i in active.indices) {
             if (active[i]) {
                 if (begin < 0) begin = i
-                else if (i - last > maxGap) {
-                    if (last - begin >= 1) groups.add(Pair(begin + x0, last + x0))
+                else if (i - lastX > maxGap) {
+                    if (lastX - begin >= 1) groups.add(Pair(begin + x0, lastX + x0))
                     begin = i
                 }
-                last = i
+                lastX = i
             }
         }
-        if (begin >= 0 && last - begin >= 1) groups.add(Pair(begin + x0, last + x0))
+        if (begin >= 0 && lastX - begin >= 1) groups.add(Pair(begin + x0, lastX + x0))
 
         val detected = mutableListOf<PixelCandle>()
         for ((left, right) in groups) {
