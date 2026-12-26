@@ -77,14 +77,14 @@ class MainActivity : Activity() {
             if (singleScanRequested) {
                 latestBrainResult = null
                 val decision = if (text.isBlank() || text.startsWith("تعذر")) {
-                    "WAIT — لا تدخل\\nلم أتمكن من قراءة الشاشة. أعد الاسكان وتأكد أن Pocket Option ظاهر."
+                    "WAIT — لا تدخل\nلم أتمكن من قراءة الشاشة. أعد الاسكان وتأكد أن Pocket Option ظاهر."
                 } else {
-                    "WAIT — لا دخول حالياً\\nتم التقاط الشاشة وقراءة النص، لكن OCR لا يحلل أجسام الشموع والظلال أو اتجاهها. لن أخمّن CALL أو PUT من النص وحده."
+                    "WAIT — لا دخول حالياً\nتم التقاط الشاشة وقراءة النص، لكن OCR لا يحلل أجسام الشموع والظلال أو اتجاهها. لن أخمّن CALL أو PUT من النص وحده."
                 }
                 resultView.text = decision
-                screenCaptureStatusView.text = decision + if (text.isNotBlank()) "\\n\\nالنص المقروء:\\n" + text.take(1200) else ""
+                screenCaptureStatusView.text = decision + if (text.isNotBlank()) "\n\nالنص المقروء:\n" + text.take(1200) else ""
             } else {
-                screenCaptureStatusView.text = if (text.isBlank()) "لم يظهر نص مقروء في اللقطة." else "النص المقروء من الشاشة:\\n" + text.take(1800)
+                screenCaptureStatusView.text = if (text.isBlank()) "لم يظهر نص مقروء في اللقطة." else "النص المقروء من الشاشة:\n" + text.take(1800)
             }
             singleScanRequested = false
         }
@@ -202,10 +202,10 @@ class MainActivity : Activity() {
         // 3. Telegram recommendations
         val telegram = makeSection("توصيات Telegram", "المصادر المختارة للتوصيات. الاستقبال التلقائي يتطلب ربط Bot API ومنح البوت صلاحية الوصول لكل قناة.")
         telegram.addView(TextView(this).apply {
-            text = "المصادر المختارة — بانتظار الربط الفعلي:\\n" +
-                "1) https://t.me/jamesmartinsignalsfree — قناة عامة\\n" +
-                "2) https://t.me/pocket_option_live — قناة عامة\\n" +
-                "3) https://t.me/+i1AoavK4ZvA3Y2Vh — رابط دعوة خاص، يحتاج انضماماً وصلاحية وصول\\n\\n" +
+            text = "المصادر المختارة — بانتظار الربط الفعلي:\n" +
+                "1) https://t.me/jamesmartinsignalsfree — قناة عامة\n" +
+                "2) https://t.me/pocket_option_live — قناة عامة\n" +
+                "3) https://t.me/+i1AoavK4ZvA3Y2Vh — رابط دعوة خاص، يحتاج انضماماً وصلاحية وصول\n\n" +
                 "ملاحظة: وجود الرابط وحده لا يتيح قراءة الرسائل. لن تُحسب دقة أي قناة قبل وصول رسائلها ووجود بيانات سعر موثوقة للتحقق."
             textSize = 13f
             setPadding(12, 12, 12, 12)
@@ -469,7 +469,7 @@ class MainActivity : Activity() {
                 aiReportHost.removeAllViews()
                 addReportHeader(pair, trend, sentiment, trendColor)
                 addReportCard("Gemini AI — Full Chart Report", report, reportColors[0])
-                resultView.text = "$signal — $trend | Sentiment $sentiment%\\nتحليل بصري بالذكاء الاصطناعي؛ راجع الصورة بنفسك ولا تعتبره ضماناً للربح."
+                resultView.text = "$signal — $trend | Sentiment $sentiment%\nتحليل بصري بالذكاء الاصطناعي؛ راجع الصورة بنفسك ولا تعتبره ضماناً للربح."
                 photoAnalysisStatusView.text = "اكتمل تحليل الصورة بواسطة Gemini AI."
             } catch (e: Exception) {
                 aiReportHost.removeAllViews()
