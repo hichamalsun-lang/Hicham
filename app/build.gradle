@@ -34,3 +34,13 @@ dependencies {
     implementation 'com.google.mlkit:text-recognition:16.0.1'
     testImplementation 'junit:junit:4.13.2'
 }
+
+// Allow a local/demo APK build before the private Firebase config is supplied.
+// Firebase features remain disabled at runtime until google-services.json is provided.
+if (!file('google-services.json').exists()) {
+    tasks.configureEach { task ->
+        if (task.name.endsWith('GoogleServices')) {
+            task.enabled = false
+        }
+    }
+}
