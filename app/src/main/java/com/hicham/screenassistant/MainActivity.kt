@@ -52,7 +52,18 @@ class MainActivity : Activity() {
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val text = intent?.getStringExtra(ScreenCaptureService.EXTRA_OCR_TEXT).orEmpty()
-            screenCaptureStatusView.text = if (text.isBlank()) "لم يظهر نص مقروء في اللقطة. تأكد أن شاشة المنصة ظاهرة ثم أعد الاسكان." else (if (singleScanRequested) "نتيجة الاسكان:\\n" else "النص المقروء من الشاشة:\\n") + text.take(1800)
+            if (singleScanRequested) {
+                latestBrainResult = null
+                val decision = if (text.isBlank() || text.startsWith("تعذر")) {
+                    "WAIT — لا تدخل\\nلم أتمكن من قراءة الشاشة. أعد الاسكان وتأكد أن Pocket Option ظاهر."
+                } else {
+                    "WAIT — لا دخول حالياً\\nتم التقاط الشاشة وقراءة النص، لكن OCR لا يحلل أجسام الشموع والظلال أو اتجاهها. لن أخمّن CALL أو PUT من النص وحده."
+                }
+                resultView.text = decision
+                screenCaptureStatusView.text = decision + if (text.isNotBlank()) "\\n\\nالنص المقروء:\\n" + text.take(1200) else ""
+            } else {
+                screenCaptureStatusView.text = if (text.isBlank()) "لم يظهر نص مقروء في اللقطة." else "النص المقروء من الشاشة:\\n" + text.take(1800)
+            }
             singleScanRequested = false
         }
     }
