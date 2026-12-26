@@ -1,6 +1,9 @@
 package com.hicham.screenassistant
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -13,6 +16,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
+import java.util.UUID
 
 class MainActivity : Activity() {
     private lateinit var assetInput: EditText
@@ -28,6 +33,10 @@ class MainActivity : Activity() {
     private lateinit var trailingCheck: CheckBox
     private lateinit var exitPriceInput: EditText
     private lateinit var paperLedgerView: TextView
+    private lateinit var demoAmountInput: EditText
+    private lateinit var demoConfirmCheck: CheckBox
+    private lateinit var demoOrderView: TextView
+    private val demoGate = PocketOptionDemoGate(PocketOptionGateConfig(maxAmount = 1.0, maxTradesPerUtcDay = 10, maxDailyLoss = 3.0, maxConsecutiveLosses = 2))
     private lateinit var paperEngine: PaperTradingEngine
     private var latestBrainResult: BrainResult? = null
     private var latestCandles: List<OhlcCandle> = emptyList()
@@ -87,6 +96,43 @@ class MainActivity : Activity() {
             setPadding(0, 24, 0, 10)
         }
         page.addView(resultView)
+
+        page.addView(label("4) تجهيز أمر Pocket Option QT Demo — تأكيد يدوي"))
+        page.addView(TextView(this).apply {
+            text = "هذا القسم لا يتصل بالمنصة ولا يرسل أوامر تلقائياً. يجهّز تفاصيل الصفقة لنسخها، ثم تفتح Pocket Option وتنفذها بنفسك بعد التأكد أن الحساب Demo."
+            textSize = 13f
+        })
+        demoAmountInput = numericField("مبلغ الصفقة بالدولار (الحد الأقصى 1)", "1.0")
+        page.addView(demoAmountInput, matchWidth())
+        demoConfirmCheck = CheckBox(this).apply {
+            text = "تأكدت بنفسي أن الحساب المفتوح هو QT Demo وليس Real"
+            isChecked = false
+        }
+        page.addView(demoConfirmCheck)
+        page.addView(Button(this).apply {
+            text = "اعتماد الإشارة وتجهيز أمر Demo"
+            setOnClickListener { preparePocketOptionDemoOrder() }
+        }, matchWidth())
+        demoOrderView = TextView(this).apply {
+            text = "لا يوجد أمر جاهز. حلّل الشموع أولاً."
+            textSize = 15f
+            setPadding(0, 12, 0, 16)
+        }
+        page.addView(demoOrderView)
+        page.addView(Button(this).apply {
+            text = "نسخ تفاصيل الأمر"
+            setOnClickListener {
+                val order = demoOrderView.text.toString()
+                if (!order.contains("الأمر جاهز")) {
+                    Toast.makeText(this@MainActivity, "جهّز الأمر أولاً.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Pocket Option Demo order", order))
+                    Toast.makeText(this@MainActivity, "تم نسخ تفاصيل الأمر. لم يتم إرسال صفقة.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, matchWidth())
+
         page.addView(Button(this).apply {
             text = "حفظ الإشارة كصفقة تجريبية"
             setOnClickListener { openPaperTrade() }
@@ -192,6 +238,45 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             latestBrainResult = null
             resultView.text = "تعذر التحليل: ${e.message ?: "راجع بيانات الشموع."}"
+        }
+    }
+
+
+    private fun preparePocketOptionDemoOrder() {
+        try {
+            if (!demoConfirmCheck.isChecked) {
+                demoOrderView.text = "مرفوض: أكد أولاً أن الحساب المفتوح QT Demo وليس Real."
+                return
+            }
+            val result = latestBrainResult ?: error("حلّل البيانات أولاً.")
+            if (result.signal == TradeSignal.WAIT) error("الإشارة WAIT؛ لا يوجد دخول.")
+            val amount = demoAmountInput.text.toString().toDoubleOrNull()
+                ?: error("أدخل مبلغاً صحيحاً.")
+            val minutes = result.minutes ?: error("مدة الإشارة غير محددة.")
+            val intent = PocketOptionTradeIntent(
+                signalId = UUID.randomUUID().toString(),
+                asset = assetInput.text.toString().trim(),
+                direction = result.signal,
+                expiryMinutes = minutes,
+                amount = amount,
+                environment = BrokerEnvironment.DEMO
+            )
+            if (!demoGate.armDemoOnly()) error("بوابة Demo متوقفة بسبب حد المخاطر.")
+            val gateResult = demoGate.validate(intent)
+            if (!gateResult.approved) error(gateResult.reason)
+            val orderText = buildString {
+                append("الأمر جاهز — QT DEMO فقط\\n")
+                append("الأصل: ").append(intent.asset).append('\\n')
+                append("الاتجاه: ").append(intent.direction.name).append('\\n')
+                append("المبلغ: $").append("%.2f".format(intent.amount)).append('\\n')
+                append("المدة: ").append(intent.expiryMinutes).append(" دقيقة\\n")
+                append("درجة الإشارة: ").append(result.score).append("/100\\n")
+                append("الحالة: اعتماد محلي فقط؛ لم يُرسل أي أمر إلى Pocket Option.\\n")
+                append("افتح المنصة يدوياً، تحقق من Demo، ثم أدخل التفاصيل بنفسك.")
+            }
+            demoOrderView.text = orderText
+        } catch (e: Exception) {
+            demoOrderView.text = "لم يتم تجهيز الأمر: ${e.message ?: "تحقق من الإعدادات."}"
         }
     }
 
