@@ -32,6 +32,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeBackend
 import com.google.firebase.ai.type.content
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -65,6 +66,7 @@ class MainActivity : Activity() {
     private lateinit var chartPreview: ImageView
     private lateinit var aiReportHost: LinearLayout
     private var selectedChartBitmap: Bitmap? = null
+    private var firebaseConfigured = false
     private var ocrReceiverRegistered = false
     private var singleScanRequested = false
     private val ocrReceiver = object : BroadcastReceiver() {
@@ -97,11 +99,15 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Firebase.initialize(context = this)
-        if (BuildConfig.DEBUG) {
-            Firebase.appCheck.installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
+        val firebaseApp = FirebaseApp.initializeApp(this)
+        firebaseConfigured = firebaseApp != null
+        if (firebaseConfigured) {
+            Firebase.initialize(context = this)
+            if (BuildConfig.DEBUG) {
+                Firebase.appCheck.installAppCheckProviderFactory(
+                    DebugAppCheckProviderFactory.getInstance()
+                )
+            }
         }
         paperEngine = PaperTradingEngine(this)
 
@@ -379,6 +385,12 @@ class MainActivity : Activity() {
         if (bitmap == null) {
             photoAnalysisStatusView.text = "اختر صورة الشارت أولاً من زر اختيار صورة من الهاتف."
             resultView.text = "WAIT — لم يتم اختيار صورة."
+            return
+        }
+
+        if (!firebaseConfigured) {
+            photoAnalysisStatusView.text = "اتصال Gemini غير مهيأ بعد. يلزم ملف Firebase الآمن في نسخة البناء."
+            resultView.text = "WAIT — إعداد Firebase غير مكتمل؛ لا تدخل."
             return
         }
 
