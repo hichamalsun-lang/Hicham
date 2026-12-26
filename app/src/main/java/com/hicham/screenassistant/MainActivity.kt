@@ -31,6 +31,13 @@ import android.widget.Toast
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeBackend
+import com.google.firebase.ai.type.content
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 class MainActivity : Activity() {
@@ -90,6 +97,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Firebase.initialize(context = this)
+        if (BuildConfig.DEBUG) {
+            Firebase.appCheck.installAppCheckProviderFactory(
+                DebugAppCheckProviderFactory.getInstance()
+            )
+        }
         paperEngine = PaperTradingEngine(this)
 
         val root = LinearLayout(this).apply {
@@ -368,66 +381,82 @@ class MainActivity : Activity() {
             resultView.text = "WAIT — لم يتم اختيار صورة."
             return
         }
-        photoAnalysisStatusView.text = "جارٍ تحليل الشموع واستخراج أرقام محور السعر..."
-        try {
-            val candleAnalysis = CandleImageAnalyzer.analyze(bitmap)
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            recognizer.process(InputImage.fromBitmap(bitmap, 0))
-                .addOnSuccessListener { text ->
-                    val levels = SupportResistanceAnalyzer.analyze(bitmap, text)
-                    val decision = when (candleAnalysis.direction) {
-                        "UP" -> "ميل صاعد بصرياً"
-                        "DOWN" -> "ميل هابط بصرياً"
-                        else -> "غير واضح"
-                    }
-                    val bullish = candleAnalysis.candles.count { it.bullish }
-                    val bearish = candleAnalysis.candles.size - bullish
-                    val sentiment = if (candleAnalysis.candles.isEmpty()) 50 else
-                        ((maxOf(bullish, bearish) * 100.0 / candleAnalysis.candles.size).toInt()).coerceIn(50, 95)
-                    val isBull = candleAnalysis.direction == "UP"
-                    val isBear = candleAnalysis.direction == "DOWN"
-                    val pair = Regex("""[A-Z]{3,6}\s*/?\s*[A-Z]{3,6}(?:\s+OTC)?""")
-                        .find(text.text.uppercase())?.value ?: "لم يُقرأ اسم الزوج"
-                    val trend = when { isBull -> "BULLISH"; isBear -> "BEARISH"; else -> "NEUTRAL / WAIT" }
-                    val color = when { isBull -> 0xFF24C879.toInt(); isBear -> 0xFFFF4B55.toInt(); else -> 0xFFFFC857.toInt() }
-                    val candleSummary = "شموع مرصودة: ${candleAnalysis.candles.size} | صاعدة: $bullish | هابطة: $bearish"
-                    val levelSummary = if (levels.isEmpty()) "لم تُحدد مستويات موثوقة من الصورة." else levels.joinToString("\n") {
-                        "${if (it.kind == "RESISTANCE") "مقاومة" else "دعم"}: ${it.priceText ?: "السعر غير مقروء"} — ${it.touches} لمسات تقريبية"
-                    }
-                    val pattern = when {
-                        candleAnalysis.candles.size < 5 -> "بيانات الشموع غير كافية لتحديد نموذج."
-                        isBull -> "ميل صاعد مبدئي؛ لا يوجد تأكيد كافٍ لنموذج انعكاسي."
-                        isBear -> "ميل هابط مبدئي؛ لا يوجد تأكيد كافٍ لنموذج انعكاسي."
-                        else -> "نموذج غير واضح أو حركة عرضية."
-                    }
-                    val cards = listOf(
-                        "Trading Strategy" to (if (isBull) "مراقبة استمرار الصعود بعد إعادة اختبار الدعم؛ لا دخول قبل تأكيد." else if (isBear) "مراقبة استمرار الهبوط بعد إعادة اختبار المقاومة؛ لا دخول قبل تأكيد." else "WAIT — انتظر وضوح الاتجاه."),
-                        "In Depth Market Breakdown" to "$candleSummary\n$levelSummary",
-                        "Volume and Price Fluctuations" to "حجم التداول الحقيقي غير متاح من لقطة الشاشة ما لم يظهر مؤشر Volume. تذبذب السعر المرئي تقديري من مدى الشموع فقط.",
-                        "Current Market Stage" to (if (isBull || isBear) "اتجاه ${if (isBull) "صاعد" else "هابط"} مبدئي." else "مرحلة غير محسومة / تذبذب."),
-                        "Key Price Thresholds" to levelSummary,
-                        "Price Action and Market Mood" to "الميل: $trend. قراءة الفتائل والأجسام تجريبية وقد تتأثر بألوان المؤشرات.",
-                        "Signal Analysis" to "النتيجة الحالية: WAIT. لا توجد إشارة تداول مؤكدة من تحليل الصورة وحده.",
-                        "Chart Pattern Recognition" to pattern,
-                        "Trend Strength Assessment" to "Sentiment: $sentiment% ${if (isBull) "BULLISH" else if (isBear) "BEARISH" else "غير محسوم"}. هذه نسبة ترجيح بصرية داخلية وليست احتمال نجاح الصفقة.",
-                        "Risk Management" to "لا تستخدم مارتينجال. اختبر على Demo فقط، ولا تخاطر بأموال حقيقية اعتماداً على هذا التقرير."
+
+        photoAnalysisStatusView.text = "جارٍ إرسال صورة الشارت إلى Gemini AI..."
+        resultView.text = "WAIT — التحليل جارٍ، لا تدخل أثناء الانتظار."
+        aiReportHost.removeAllViews()
+
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                val model = Firebase.ai(backend = GenerativeBackend.googleAI())
+                    .generativeModel("gemini-4-hydrogen")
+                val prompt = content {
+                    image(bitmap)
+                    text(
+                        """
+                        You are a careful visual chart-reading assistant for Pocket Option.
+                        Analyze ONLY what is clearly visible in this screenshot.
+                        Do not invent pair names, prices, timeframes, volume, indicators, candle values,
+                        support/resistance prices, or market facts. If a value is unreadable, say "غير مقروء".
+                        Distinguish candle bodies from wicks. Mention that screenshot-based conclusions
+                        are uncertain and that OTC prices may not represent an exchange market.
+                        Never promise profit. Never recommend martingale. This is analysis only;
+                        no trade may be executed.
+                        
+                        Return the report in Arabic, using exactly these headings:
+                        PAIR:
+                        TREND: BULLISH / BEARISH / NEUTRAL
+                        SENTIMENT: number from 0 to 100, or "غير متاح"
+                        SIGNAL: CALL / PUT / WAIT
+                        TRADING STRATEGY:
+                        IN DEPTH MARKET BREAKDOWN:
+                        VOLUME AND PRICE FLUCTUATIONS:
+                        CURRENT MARKET STAGE:
+                        KEY PRICE THRESHOLDS:
+                        PRICE ACTION AND MARKET MOOD:
+                        SIGNAL ANALYSIS:
+                        CHART PATTERN RECOGNITION:
+                        TREND STRENGTH ASSESSMENT:
+                        RISK MANAGEMENT:
+                        
+                        Use SIGNAL: WAIT whenever the chart is blurry, cropped, lacks enough candles,
+                        or evidence is conflicting. A directional trend alone is NOT enough for CALL or PUT.
+                        Explain the visible reasons briefly. For support/resistance, give numeric prices only
+                        if readable on the screenshot; otherwise describe the zone without fabricating a number.
+                        For volume, say unavailable unless a volume indicator is visibly present.
+                        """.trimIndent()
                     )
-                    aiReportHost.removeAllViews()
-                    addReportHeader(pair, trend, sentiment, color)
-                    cards.forEachIndexed { index, item -> addReportCard(item.first, item.second, reportColors[index % reportColors.size]) }
-                    resultView.text = "WAIT — $trend | Sentiment $sentiment%\nالتحليل البصري تجريبي وليس توصية مضمونة."
-                    photoAnalysisStatusView.text = "اكتمل التحليل البصري: ${candleAnalysis.candles.size} شمعة مرصودة و${levels.size} مستوى محتمل."
-                    recognizer.close()
                 }
-                .addOnFailureListener { error ->
-                    recognizer.close()
-                    photoAnalysisStatusView.text = "تعذرت قراءة أرقام محور السعر: " + error.message
-                    resultView.text = "WAIT — تعذرت قراءة الصورة. أعد المحاولة بصورة أوضح."
+                val response = model.generateContent(prompt)
+                val report = response.text?.trim().orEmpty()
+                if (report.isBlank()) error("لم يرجع Gemini تقريراً قابلاً للعرض.")
+
+                val pair = Regex("(?im)^PAIR:\\s*(.+)$").find(report)?.groupValues?.get(1)?.trim()
+                    ?: "غير محدد من الصورة"
+                val trend = Regex("(?im)^TREND:\\s*(BULLISH|BEARISH|NEUTRAL)")
+                    .find(report)?.groupValues?.get(1)?.uppercase() ?: "NEUTRAL"
+                val sentiment = Regex("(?im)^SENTIMENT:\\s*(\\d{1,3})")
+                    .find(report)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100) ?: 50
+                val signal = Regex("(?im)^SIGNAL:\\s*(CALL|PUT|WAIT)")
+                    .find(report)?.groupValues?.get(1)?.uppercase() ?: "WAIT"
+                val trendColor = when (trend) {
+                    "BULLISH" -> 0xFF24C879.toInt()
+                    "BEARISH" -> 0xFFFF4B55.toInt()
+                    else -> 0xFFFFC857.toInt()
                 }
+
+                aiReportHost.removeAllViews()
+                addReportHeader(pair, trend, sentiment, trendColor)
+                addReportCard("Gemini AI — Full Chart Report", report, reportColors[0])
+                resultView.text = "$signal — $trend | Sentiment $sentiment%\\nتحليل بصري بالذكاء الاصطناعي؛ راجع الصورة بنفسك ولا تعتبره ضماناً للربح."
+                photoAnalysisStatusView.text = "اكتمل تحليل الصورة بواسطة Gemini AI."
+            } catch (e: Exception) {
+                aiReportHost.removeAllViews()
+                resultView.text = "WAIT — تعذر إكمال تحليل Gemini. لا تدخل."
+                photoAnalysisStatusView.text =
+                    "فشل اتصال Gemini: ${e.message ?: "خطأ غير معروف"}. تأكد لاحقاً من إعداد Firebase وApp Check."
+            }
             showSection("التحليل")
-        } catch (e: Exception) {
-            photoAnalysisStatusView.text = "تعذر تحليل الشموع: " + e.message
-            resultView.text = "WAIT — تعذر تحليل الصورة. لا تدخل."
         }
     }
 
