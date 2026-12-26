@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Build
@@ -27,7 +30,7 @@ import android.widget.Toast
 import java.util.UUID
 
 class MainActivity : Activity() {
-    companion object { private const val SCREEN_CAPTURE_REQUEST = 7301 }
+    companion object { private const val SCREEN_CAPTURE_REQUEST = 7301; private const val PHOTO_PICK_REQUEST = 7302 }
     private lateinit var assetInput: EditText
     private lateinit var candlesInput: EditText
     private lateinit var telegramInput: EditText
@@ -47,6 +50,8 @@ class MainActivity : Activity() {
     private lateinit var candleCountView: TextView
     private lateinit var sectionHost: LinearLayout
     private lateinit var screenCaptureStatusView: TextView
+    private lateinit var photoAnalysisStatusView: TextView
+    private var selectedChartBitmap: Bitmap? = null
     private var ocrReceiverRegistered = false
     private var singleScanRequested = false
     private val ocrReceiver = object : BroadcastReceiver() {
@@ -121,6 +126,15 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFFEFEFEF.toInt())
         }
         dashboard.addView(resultView, matchWidth())
+        photoAnalysisStatusView = TextView(this).apply {
+            text = "اختر صورة شارت من معرض الهاتف ثم اضغط Analyze the Photo."
+            textSize = 14f
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(0xFFEFEFEF.toInt())
+        }
+        dashboard.addView(photoAnalysisStatusView, matchWidth())
+        dashboard.addView(primaryButton("اختيار صورة من الهاتف") { chooseChartPhoto() }, matchWidth())
+        dashboard.addView(primaryButton("Analyze the Photo") { analyzeSelectedPhoto() }, matchWidth())
         dashboard.addView(primaryButton("اسكان الشاشة الآن") { showSection("Demo"); startSingleScreenScan() }, matchWidth())
         dashboard.addView(primaryButton("تحليل كل المصادر") { analyze() }, matchWidth())
         dashboard.addView(TextView(this).apply {
@@ -273,6 +287,66 @@ class MainActivity : Activity() {
         showSection("التحليل")
     }
 
+    private fun chooseChartPhoto() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }
+            startActivityForResult(intent, PHOTO_PICK_REQUEST)
+        } catch (e: Exception) {
+            photoAnalysisStatusView.text = "تعذر فتح معرض الصور: ${e.message}"
+        }
+    }
+
+    private fun analyzeSelectedPhoto() {
+        val bitmap = selectedChartBitmap
+        if (bitmap == null) {
+            photoAnalysisStatusView.text = "اختر صورة الشارت أولاً من زر اختيار صورة من الهاتف."
+            return
+        }
+        try {
+            // Preliminary pixel-color scan only; it does not identify candle bodies/wicks.
+            val left = (bitmap.width * 0.12f).toInt().coerceAtLeast(0)
+            val right = (bitmap.width * 0.88f).toInt().coerceAtMost(bitmap.width)
+            val top = (bitmap.height * 0.18f).toInt().coerceAtLeast(0)
+            val bottom = (bitmap.height * 0.86f).toInt().coerceAtMost(bitmap.height)
+            var green = 0
+            var red = 0
+            val stepX = (bitmap.width / 500).coerceAtLeast(1)
+            val stepY = (bitmap.height / 500).coerceAtLeast(1)
+            for (y in top until bottom step stepY) {
+                for (x in left until right step stepX) {
+                    val pixel = bitmap.getPixel(x, y)
+                    val r = android.graphics.Color.red(pixel)
+                    val g = android.graphics.Color.green(pixel)
+                    val b = android.graphics.Color.blue(pixel)
+                    if (g > r * 1.25 && g > b * 1.12 && g > 85) green++
+                    if (r > g * 1.25 && r > b * 1.12 && r > 85) red++
+                }
+            }
+            val total = green + red
+            val ratio = if (total == 0) 0.0 else maxOf(green, red).toDouble() / total
+            val directionHint = when {
+                total < 80 -> "WAIT — لا دخول"
+                ratio >= 0.68 && green > red -> "ميل لوني صاعد (ليس إشارة CALL)"
+                ratio >= 0.68 && red > green -> "ميل لوني هابط (ليس إشارة PUT)"
+                else -> "WAIT — لا دخول"
+            }
+            photoAnalysisStatusView.text = buildString {
+                append("نتيجة فحص الصورة: ").append(directionHint).append('\n')
+                append("بكسلات خضراء: ").append(green).append(" | حمراء: ").append(red).append('\n')
+                append("تنبيه: هذا فحص ألوان أولي فقط، وليس تعرفاً موثوقاً على أجسام الشموع والفتائل أو اتجاه السعر. لذلك لن يصدر CALL/PUT أو مدة صفقة من الصورة وحدها. استخدم WAIT حتى نضيف ونتحقق من محلل شموع حقيقي.")
+            }
+            latestBrainResult = null
+            resultView.text = directionHint + "\nالتحليل البصري الكامل للشموع لم يُعتمد بعد؛ لا تدخل بناءً على فحص الألوان."
+            showSection("التحليل")
+        } catch (e: Exception) {
+            photoAnalysisStatusView.text = "تعذر تحليل الصورة: ${e.message}"
+            resultView.text = "WAIT — تعذر تحليل الصورة. لا تدخل."
+        }
+    }
+
     private fun registerOcrReceiver() {
         if (!ocrReceiverRegistered) {
             val filter = IntentFilter(ScreenCaptureService.ACTION_OCR_RESULT)
@@ -323,6 +397,25 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PHOTO_PICK_REQUEST) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                try {
+                    val uri: Uri = data.data!!
+                    @Suppress("DEPRECATION")
+                    val bitmap = MediaStore.Images.Media.getBitmap(contentResolver, uri)
+                    selectedChartBitmap = bitmap
+                    photoAnalysisStatusView.text = "تم اختيار الصورة بنجاح (${bitmap.width}×${bitmap.height}). اضغط Analyze the Photo."
+                    latestBrainResult = null
+                } catch (e: Exception) {
+                    selectedChartBitmap = null
+                    photoAnalysisStatusView.text = "تعذر فتح الصورة: ${e.message}"
+                }
+            } else {
+                photoAnalysisStatusView.text = "لم يتم اختيار صورة."
+            }
+            showSection("التحليل")
+            return
+        }
         if (requestCode != SCREEN_CAPTURE_REQUEST) return
         if (resultCode != RESULT_OK || data == null) {
             screenCaptureStatusView.text = "لم يتم منح إذن التقاط الشاشة. المراقبة متوقفة."
