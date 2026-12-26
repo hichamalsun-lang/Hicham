@@ -1,15 +1,20 @@
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
+    id 'com.google.gms.google-services'
 }
 
 android {
+    buildFeatures {
+        buildConfig true
+    }
+
     namespace 'com.hicham.screenassistant'
     compileSdk 35
 
     defaultConfig {
         applicationId 'com.hicham.screenassistant'
-        minSdk 23
+        minSdk 24
         targetSdk 35
         versionCode 1
         versionName '0.1'
@@ -22,5 +27,24 @@ android {
 
     kotlinOptions {
         jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation platform('com.google.firebase:firebase-bom:35.3.0')
+    implementation 'com.google.firebase:firebase-ai'
+    implementation 'com.google.firebase:firebase-appcheck-debug'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Allow a local/demo APK build before the private Firebase config is supplied.
+// Firebase features remain disabled at runtime until google-services.json is provided.
+if (!file('google-services.json').exists()) {
+    tasks.configureEach { task ->
+        if (task.name.endsWith('GoogleServices')) {
+            task.enabled = false
+        }
     }
 }
