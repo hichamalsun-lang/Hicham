@@ -28,6 +28,10 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.CookieManager
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -63,6 +67,8 @@ class MainActivity : Activity() {
     private lateinit var demoOrderView: TextView
     private lateinit var candleCountView: TextView
     private lateinit var sectionHost: LinearLayout
+    private var pocketWebView: WebView? = null
+    private lateinit var pocketStatusView: TextView
     private lateinit var screenCaptureStatusView: TextView
     private lateinit var photoAnalysisStatusView: TextView
     private lateinit var chartPreview: ImageView
@@ -256,7 +262,53 @@ class MainActivity : Activity() {
             setPadding(4, 10, 4, 8)
         })
 
-        // 5. Paper trades and backtest
+        // 5. Pocket Option mobile web screen
+        val pocket = makeSection("Pocket Option", "فتح المنصة داخل التطبيق بوضع الموبايل الطبيعي. تسجيل الدخول والشارت يعتمدان على دعم الموقع لـ WebView.")
+        pocket.addView(primaryButton("فتح / تحديث Pocket Option") {
+            pocketStatusView.text = "جارٍ فتح الموقع..."
+            pocketWebView?.loadUrl("https://pocketoption.com/")
+        }, matchWidth())
+        pocketStatusView = TextView(this).apply {
+            text = "اضغط فتح Pocket Option لبدء التحميل."
+            textSize = 13f
+            setPadding(10, 10, 10, 10)
+        }
+        pocket.addView(pocketStatusView, matchWidth())
+        val web = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    pocketStatusView.text = "جارٍ تحميل Pocket Option..."
+                }
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    pocketStatusView.text = "تم تحميل الصفحة. إذا لم يظهر الشارت أو تسجيل الدخول، فقد يكون الموقع لا يدعم هذه الميزة داخل WebView."
+                }
+                override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                    if (request?.isForMainFrame == true) {
+                        pocketStatusView.text = "تعذر تحميل الصفحة: ${error?.description ?: "خطأ اتصال"}. تحقق من الإنترنت ثم أعد المحاولة."
+                    }
+                }
+            }
+            webChromeClient = WebChromeClient()
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            setBackgroundColor(0xFFFFFFFF.toInt())
+        }
+        pocketWebView = web
+        pocket.addView(web, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, (650 * resources.displayMetrics.density).toInt()
+        ).apply { bottomMargin = 12 })
+
+        // 6. Paper trades and backtest
         val paper = makeSection("الصفقات التجريبية والاختبار الرجعي", "لا يتم إرسال أي صفقة إلى وسيط. يتم حفظ السجل محلياً على الهاتف.")
         paper.addView(primaryButton("حفظ الإشارة كصفقة تجريبية") { openPaperTrade() }, matchWidth())
         exitPriceInput = numericField("سعر الإغلاق بعد انتهاء المدة", "")
@@ -313,6 +365,7 @@ class MainActivity : Activity() {
             "الشموع" to market,
             "Telegram" to telegram,
             "Demo" to demo,
+            "Pocket Option" to pocket,
             "الصفقات" to paper,
             "الروبوت" to robot
         ).forEach { (name, panel) ->
@@ -494,11 +547,28 @@ class MainActivity : Activity() {
         }
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val web = pocketWebView
+        if (sections["Pocket Option"]?.visibility == View.VISIBLE && web?.canGoBack() == true) {
+            web.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
     override fun onDestroy() {
         if (ocrReceiverRegistered) {
             unregisterReceiver(ocrReceiver)
             ocrReceiverRegistered = false
         }
+        pocketWebView?.apply {
+            stopLoading()
+            loadUrl("about:blank")
+            removeAllViews()
+            destroy()
+        }
+        pocketWebView = null
         super.onDestroy()
     }
 
