@@ -4,7 +4,10 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.os.Build
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -21,7 +24,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.util.UUID
 
-class MainActivity : Activity() {
+class MainActivity : Activity() {\n    companion object { private const val SCREEN_CAPTURE_REQUEST = 7301 }
     private lateinit var assetInput: EditText
     private lateinit var candlesInput: EditText
     private lateinit var telegramInput: EditText
@@ -40,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var demoOrderView: TextView
     private lateinit var candleCountView: TextView
     private lateinit var sectionHost: LinearLayout
+    private lateinit var screenCaptureStatusView: TextView
 
     private val sections = linkedMapOf<String, LinearLayout>()
     private val demoGate = PocketOptionDemoGate(
@@ -138,6 +142,16 @@ class MainActivity : Activity() {
         val demo = makeSection("أمر Pocket Option QT Demo", "تجهيز تفاصيل الأمر فقط — لا يوجد اتصال بالمنصة ولا إرسال تلقائي.")
         demoAmountInput = numericField("مبلغ الصفقة بالدولار (الحد الأقصى 1)", "1.0")
         demo.addView(demoAmountInput, matchWidth())
+        screenCaptureStatusView = TextView(this).apply {
+            text = "مراقبة الشاشة متوقفة. يلزم إذن Android قبل بدء الالتقاط."
+            textSize = 14f
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(0xFFEFEFEF.toInt())
+        }
+        demo.addView(label("مراقبة شاشة Pocket Option"))
+        demo.addView(screenCaptureStatusView, matchWidth())
+        demo.addView(primaryButton("بدء مراقبة الشاشة") { startScreenMonitoring() }, matchWidth())
+        demo.addView(primaryButton("إيقاف مراقبة الشاشة") { stopScreenMonitoring() }, matchWidth())
         demoConfirmCheck = CheckBox(this).apply {
             text = "تأكدت بنفسي أن الحساب المفتوح QT Demo وليس Real"
             isChecked = false
@@ -231,6 +245,37 @@ class MainActivity : Activity() {
 
         setContentView(root)
         showSection("التحليل")
+    }
+
+    private fun startScreenMonitoring() {
+        try {
+            val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            startActivityForResult(manager.createScreenCaptureIntent(), SCREEN_CAPTURE_REQUEST)
+        } catch (e: Exception) {
+            screenCaptureStatusView.text = "تعذر طلب إذن التقاط الشاشة: ${e.message}"
+        }
+    }
+
+    private fun stopScreenMonitoring() {
+        stopService(Intent(this, ScreenCaptureService::class.java).setAction(ScreenCaptureService.ACTION_STOP))
+        screenCaptureStatusView.text = "تم طلب إيقاف مراقبة الشاشة."
+    }
+
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != SCREEN_CAPTURE_REQUEST) return
+        if (resultCode != RESULT_OK || data == null) {
+            screenCaptureStatusView.text = "لم يتم منح إذن التقاط الشاشة. المراقبة متوقفة."
+            return
+        }
+        val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+            putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
+            putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+        else startService(serviceIntent)
+        screenCaptureStatusView.text = "تم منح الإذن وبدء جلسة التقاط الشاشة. افتح Pocket Option؛ الالتقاط لا ينفذ صفقات."
     }
 
     private fun makeSection(title: String, subtitle: String): LinearLayout {
