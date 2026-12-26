@@ -27,6 +27,7 @@ class ScreenCaptureService : Service() {
         const val ACTION_STOP = "com.hicham.screenassistant.STOP_CAPTURE"
         const val EXTRA_RESULT_CODE = "capture_result_code"
         const val EXTRA_RESULT_DATA = "capture_result_data"
+        const val EXTRA_SINGLE_SCAN = "capture_single_scan"
         const val ACTION_OCR_RESULT = "com.hicham.screenassistant.OCR_RESULT"
         const val EXTRA_OCR_TEXT = "ocr_text"
         private const val CHANNEL_ID = "screen_capture"
@@ -39,6 +40,7 @@ class ScreenCaptureService : Service() {
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private val processingFrame = AtomicBoolean(false)
     private var lastFrameAt = 0L
+    private var singleScan = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -61,6 +63,7 @@ class ScreenCaptureService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
+        singleScan = intent?.getBooleanExtra(EXTRA_SINGLE_SCAN, false) ?: false
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         @Suppress("DEPRECATION")
         val resultData = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -109,6 +112,10 @@ class ScreenCaptureService : Service() {
                                 .addOnCompleteListener {
                                     mediaImage.close()
                                     processingFrame.set(false)
+                                    if (singleScan) {
+                                        stopCapture()
+                                        stopSelf()
+                                    }
                                 }
                         } catch (_: Exception) {
                             mediaImage.close()
