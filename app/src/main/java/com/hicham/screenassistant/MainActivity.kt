@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var sectionHost: LinearLayout
     private lateinit var screenCaptureStatusView: TextView
     private var ocrReceiverRegistered = false
+    private var singleScanRequested = false
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val text = intent?.getStringExtra(ScreenCaptureService.EXTRA_OCR_TEXT).orEmpty()
@@ -108,6 +109,7 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFFEFEFEF.toInt())
         }
         dashboard.addView(resultView, matchWidth())
+        dashboard.addView(primaryButton("اسكان الشاشة الآن") { showSection("Demo"); startSingleScreenScan() }, matchWidth())
         dashboard.addView(primaryButton("تحليل كل المصادر") { analyze() }, matchWidth())
         dashboard.addView(TextView(this).apply {
             text = "تنبيه: درجة توافق الأدلة مقياس داخلي وليست احتمال ربح مثبتاً. WAIT يعني لا دخول."
@@ -149,19 +151,20 @@ class MainActivity : Activity() {
         })
 
         // 4. Demo order preparation
-        val demo = makeSection("أمر Pocket Option QT Demo", "تجهيز تفاصيل الأمر فقط — لا يوجد اتصال بالمنصة ولا إرسال تلقائي.")
+        val demo = makeSection("Scan شاشة Pocket Option", "اسكان لقطة واحدة هو الوضع الأساسي. المراقبة المستمرة اختيارية. يلزم إذن Android عند بدء الالتقاط.")
         demoAmountInput = numericField("مبلغ الصفقة بالدولار (الحد الأقصى 1)", "1.0")
         demo.addView(demoAmountInput, matchWidth())
         screenCaptureStatusView = TextView(this).apply {
-            text = "مراقبة الشاشة متوقفة. يلزم إذن Android قبل بدء الالتقاط."
+            text = "جاهز للاسكان. اضغط اسكان الآن ثم وافق على إذن Android."
             textSize = 14f
             setPadding(12, 12, 12, 12)
             setBackgroundColor(0xFFEFEFEF.toInt())
         }
-        demo.addView(label("مراقبة شاشة Pocket Option"))
+        demo.addView(label("نتيجة الاسكان وقراءة الشاشة"))
         demo.addView(screenCaptureStatusView, matchWidth())
-        demo.addView(primaryButton("بدء مراقبة الشاشة") { startScreenMonitoring() }, matchWidth())
-        demo.addView(primaryButton("إيقاف مراقبة الشاشة") { stopScreenMonitoring() }, matchWidth())
+        demo.addView(primaryButton("اسكان الآن — لقطة واحدة") { startSingleScreenScan() }, matchWidth())
+        demo.addView(primaryButton("تشغيل المراقبة المستمرة (اختياري)") { startScreenMonitoring() }, matchWidth())
+        demo.addView(primaryButton("إيقاف المراقبة") { stopScreenMonitoring() }, matchWidth())
         demoConfirmCheck = CheckBox(this).apply {
             text = "تأكدت بنفسي أن الحساب المفتوح QT Demo وليس Real"
             isChecked = false
@@ -279,7 +282,19 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun startSingleScreenScan() {
+        singleScanRequested = true
+        screenCaptureStatusView.text = "بانتظار إذن Android لالتقاط لقطة واحدة..."
+        requestScreenCapture()
+    }
+
     private fun startScreenMonitoring() {
+        singleScanRequested = false
+        screenCaptureStatusView.text = "بانتظار إذن Android لبدء المراقبة المستمرة..."
+        requestScreenCapture()
+    }
+
+    private fun requestScreenCapture() {
         try {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             startActivityForResult(manager.createScreenCaptureIntent(), SCREEN_CAPTURE_REQUEST)
@@ -304,6 +319,7 @@ class MainActivity : Activity() {
         val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
             putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
             putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+            putExtra(ScreenCaptureService.EXTRA_SINGLE_SCAN, singleScanRequested)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
         else startService(serviceIntent)
