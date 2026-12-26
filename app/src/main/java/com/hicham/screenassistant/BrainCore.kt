@@ -80,7 +80,7 @@ object BrainCore {
   val names=chosen.map{it.name}.distinct()
   return BrainResult(signal,if(signal==TradeSignal.WAIT)0 else score,if(signal==TradeSignal.WAIT)null else if(score>=82&&chosen.size>=3)5 else 1,stats,tg,names,reasons)
  }
- private fun norm(s:String)=s.uppercase().replace("-OTC","").replace("_OTC","").replace("/","").replace("-","").replace("_","").replace(" ","")
+ private fun norm(s:String)=s.uppercase().replace("-OTC","").replace("_OTC","").replace("/","").replace("-","").replace("_","").replace(" ","").replace("OTC","")
  private fun ema(p:List<Double>,n:Int):Double{val a=2.0/(n+1);var v=p.take(n).average();for(x in p.drop(n))v=a*x+(1-a)*v;return v}
  private fun rsi(p:List<Double>,n:Int):Double{var g=0.0;var l=0.0;for(i in p.size-n until p.size){val d=p[i]-p[i-1];if(d>0)g+=d else l-=d};if(l==0.0)return 100.0;return 100-100/(1+g/l)}
  private fun bands(p:List<Double>,n:Int,m:Double):Pair<Double,Double>{val w=p.takeLast(n);val a=w.average();val sd=sqrt(w.map{(it-a)*(it-a)}.average());return Pair(a+m*sd,a-m*sd)}
