@@ -303,43 +303,67 @@ class MainActivity : Activity() {
         val bitmap = selectedChartBitmap
         if (bitmap == null) {
             photoAnalysisStatusView.text = "اختر صورة الشارت أولاً من زر اختيار صورة من الهاتف."
+            resultView.text = "WAIT — لم يتم اختيار صورة."
             return
         }
         try {
-            // Preliminary pixel-color scan only; it does not identify candle bodies/wicks.
-            val left = (bitmap.width * 0.12f).toInt().coerceAtLeast(0)
-            val right = (bitmap.width * 0.88f).toInt().coerceAtMost(bitmap.width)
+            // Experimental color-balance hint from the right side of the chart.
+            // This is NOT candle/OHLC recognition and must not be treated as a trading signal.
+            val left = (bitmap.width * 0.58f).toInt().coerceIn(0, bitmap.width - 1)
+            val right = (bitmap.width * 0.96f).toInt().coerceIn(left + 1, bitmap.width)
             val top = (bitmap.height * 0.18f).toInt().coerceAtLeast(0)
             val bottom = (bitmap.height * 0.86f).toInt().coerceAtMost(bitmap.height)
             var green = 0
             var red = 0
-            val stepX = (bitmap.width / 500).coerceAtLeast(1)
-            val stepY = (bitmap.height / 500).coerceAtLeast(1)
+            val stepX = (bitmap.width / 600).coerceAtLeast(1)
+            val stepY = (bitmap.height / 600).coerceAtLeast(1)
             for (y in top until bottom step stepY) {
                 for (x in left until right step stepX) {
                     val pixel = bitmap.getPixel(x, y)
                     val r = android.graphics.Color.red(pixel)
                     val g = android.graphics.Color.green(pixel)
                     val b = android.graphics.Color.blue(pixel)
-                    if (g > r * 1.25 && g > b * 1.12 && g > 85) green++
-                    if (r > g * 1.25 && r > b * 1.12 && r > 85) red++
+                    if (g > r * 1.30 && g > b * 1.12 && g > 80) green++
+                    if (r > g * 1.30 && r > b * 1.12 && r > 80) red++
                 }
             }
             val total = green + red
-            val ratio = if (total == 0) 0.0 else maxOf(green, red).toDouble() / total
-            val directionHint = when {
-                total < 80 -> "WAIT — لا دخول"
-                ratio >= 0.68 && green > red -> "ميل لوني صاعد (ليس إشارة CALL)"
-                ratio >= 0.68 && red > green -> "ميل لوني هابط (ليس إشارة PUT)"
-                else -> "WAIT — لا دخول"
+            val greenShare = if (total == 0) 0.0 else green.toDouble() / total
+            val redShare = if (total == 0) 0.0 else red.toDouble() / total
+            val decision: String
+            val reason: String
+            val duration: String
+            when {
+                total < 100 -> {
+                    decision = "WAIT"
+                    reason = "لم يتم رصد عدد كافٍ من البكسلات الحمراء أو الخضراء في منطقة الشارت؛ الصورة أو ألوانها غير واضحة للتحليل."
+                    duration = "لا توجد مدة — لا دخول"
+                }
+                greenShare >= 0.78 -> {
+                    decision = "CALL"
+                    reason = "في الجزء الأيمن من الصورة، البكسلات الخضراء تمثل ${"%.0f".format(greenShare * 100)}% من البكسلات الملونة المرصودة. هذا ميل لوني صاعد فقط، وليس تأكيداً لاتجاه الشموع."
+                    duration = "1 دقيقة (اختبار بصري فقط)"
+                }
+                redShare >= 0.78 -> {
+                    decision = "PUT"
+                    reason = "في الجزء الأيمن من الصورة، البكسلات الحمراء تمثل ${"%.0f".format(redShare * 100)}% من البكسلات الملونة المرصودة. هذا ميل لوني هابط فقط، وليس تأكيداً لاتجاه الشموع."
+                    duration = "1 دقيقة (اختبار بصري فقط)"
+                }
+                else -> {
+                    decision = "WAIT"
+                    reason = "الألوان الحمراء والخضراء متقاربة أو لا يوجد تفوق واضح؛ لذلك لا توجد أفضلية كافية لاختيار CALL أو PUT."
+                    duration = "لا توجد مدة — لا دخول"
+                }
             }
-            photoAnalysisStatusView.text = buildString {
-                append("نتيجة فحص الصورة: ").append(directionHint).append('\n')
-                append("بكسلات خضراء: ").append(green).append(" | حمراء: ").append(red).append('\n')
-                append("تنبيه: هذا فحص ألوان أولي فقط، وليس تعرفاً موثوقاً على أجسام الشموع والفتائل أو اتجاه السعر. لذلك لن يصدر CALL/PUT أو مدة صفقة من الصورة وحدها. استخدم WAIT حتى نضيف ونتحقق من محلل شموع حقيقي.")
+            val details = buildString {
+                append(decision).append(" — ").append(reason).append('\n')
+                append("أخضر: ").append(green).append(" | أحمر: ").append(red).append('\n')
+                append("المدة المقترحة للاختبار: ").append(duration).append('\n')
+                append("تنبيه: النتيجة تجريبية من توازن الألوان في الصورة فقط؛ التطبيق لا يقرأ الشموع والفتائل أو الدعوم والمقاومات بدقة، ولا تنفذ صفقة حقيقية بناءً عليها.")
             }
             latestBrainResult = null
-            resultView.text = directionHint + "\nالتحليل البصري الكامل للشموع لم يُعتمد بعد؛ لا تدخل بناءً على فحص الألوان."
+            resultView.text = details
+            photoAnalysisStatusView.text = "انتهى فحص الصورة. القرار: " + decision + "\n" + reason
             showSection("التحليل")
         } catch (e: Exception) {
             photoAnalysisStatusView.text = "تعذر تحليل الصورة: ${e.message}"
@@ -347,7 +371,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun registerOcrReceiver() {
+        private fun registerOcrReceiver() {
         if (!ocrReceiverRegistered) {
             val filter = IntentFilter(ScreenCaptureService.ACTION_OCR_RESULT)
             if (Build.VERSION.SDK_INT >= 33) {
