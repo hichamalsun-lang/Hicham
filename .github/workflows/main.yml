@@ -1,5 +1,4 @@
 name: Build Hicham Screen Assistant
-# Rebuild after Kotlin variable-name fix
 
 on:
   workflow_dispatch:
@@ -22,6 +21,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
         with:
           gradle-version: '8.9'
+
+      # The Firebase config is supplied as a GitHub Actions secret, never committed.
+      - name: Install private Firebase configuration
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Firebase configuration installed from Actions secret."
+          else
+            echo "Firebase secret is not set; building without Gemini connectivity."
+          fi
 
       - name: Run unit tests (non-blocking while fixing test failures)
         run: gradle testDebugUnitTest
