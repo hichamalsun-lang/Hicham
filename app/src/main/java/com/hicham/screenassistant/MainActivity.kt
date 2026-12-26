@@ -27,6 +27,9 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.UUID
 
 class MainActivity : Activity() {
@@ -306,32 +309,52 @@ class MainActivity : Activity() {
             resultView.text = "WAIT — لم يتم اختيار صورة."
             return
         }
+        photoAnalysisStatusView.text = "جارٍ تحليل الشموع واستخراج أرقام محور السعر..."
         try {
-            val analysis = CandleImageAnalyzer.analyze(bitmap)
-            latestBrainResult = null
-            val decision = when (analysis.direction) {
-                "UP" -> "ميل صاعد بصرياً"
-                "DOWN" -> "ميل هابط بصرياً"
-                else -> "غير واضح"
-            }
-            val lines = buildString {
-                append("قراءة الشموع من الصورة — ").append(decision).append('\n')
-                append("الشموع المرصودة: ").append(analysis.candles.size).append('\n')
-                analysis.candles.takeLast(8).forEachIndexed { index, candle ->
-                    append("شمعة ").append(index + 1).append(": ")
-                    append(if (candle.bullish) "صاعدة" else "هابطة")
-                    append(" | الجسم ").append(candle.bodyPercent).append("%")
-                    append(" | الفتيل العلوي ").append(candle.upperWickPercent).append("%")
-                    append(" | السفلي ").append(candle.lowerWickPercent).append("%\n")
+            val candleAnalysis = CandleImageAnalyzer.analyze(bitmap)
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { text ->
+                    val levels = SupportResistanceAnalyzer.analyze(bitmap, text)
+                    val decision = when (candleAnalysis.direction) {
+                        "UP" -> "ميل صاعد بصرياً"
+                        "DOWN" -> "ميل هابط بصرياً"
+                        else -> "غير واضح"
+                    }
+                    val lines = buildString {
+                        append("قراءة الشموع — ").append(decision).append('\n')
+                        append("الشموع المرصودة: ").append(candleAnalysis.candles.size).append('\n')
+                        candleAnalysis.candles.takeLast(8).forEachIndexed { index, candle ->
+                            append("شمعة ").append(index + 1).append(": ")
+                            append(if (candle.bullish) "صاعدة" else "هابطة")
+                            append(" | الجسم ").append(candle.bodyPercent).append("%")
+                            append(" | الفتيل العلوي ").append(candle.upperWickPercent).append("%")
+                            append(" | السفلي ").append(candle.lowerWickPercent).append("%\n")
+                        }
+                        append("\nمناطق الدعم والمقاومة المرصودة:\n")
+                        if (levels.isEmpty()) append("لم تُكتشف مستويات موثوقة. جرّب صورة أوضح يظهر فيها محور الأسعار بالكامل.\n")
+                        levels.forEach { level ->
+                            append(if (level.kind == "RESISTANCE") "مقاومة" else "دعم")
+                            append(" — ").append(level.priceText ?: "رقم السعر غير مقروء")
+                            append(" | ").append(level.touches).append(" لمسات تقريبية")
+                            append(if (level.priceText == null) " | المستوى بصري تقريبي" else " | الرقم مقروء/مقدر من محور السعر")
+                            append('\n')
+                        }
+                        append("\nملاحظات الشموع: ").append(candleAnalysis.notes.joinToString("؛ "))
+                        append("\n\nالقرار: WAIT — تحليل بصري تجريبي؛ لا تستخدمه وحده لتنفيذ صفقة.")
+                    }
+                    resultView.text = lines
+                    photoAnalysisStatusView.text = "اكتمل الفحص: شموع " + candleAnalysis.candles.size + " | مستويات " + levels.size + "."
+                    recognizer.close()
                 }
-                append("\nملاحظات: ").append(analysis.notes.joinToString("؛ "))
-                append("\n\nالقرار: WAIT — هذه قراءة بصرية تجريبية وليست إشارة تداول. لا تدخل صفقة بناءً عليها.")
-            }
-            resultView.text = lines
-            photoAnalysisStatusView.text = "اكتمل فحص الشموع: " + analysis.candles.size + " شمعة مرصودة. القرار الآمن الحالي WAIT."
+                .addOnFailureListener { error ->
+                    recognizer.close()
+                    photoAnalysisStatusView.text = "تعذرت قراءة أرقام محور السعر: " + error.message
+                    resultView.text = "WAIT — تعذرت قراءة الصورة. أعد المحاولة بصورة أوضح."
+                }
             showSection("التحليل")
         } catch (e: Exception) {
-            photoAnalysisStatusView.text = "تعذر تحليل الشموع: ${e.message}"
+            photoAnalysisStatusView.text = "تعذر تحليل الشموع: " + e.message
             resultView.text = "WAIT — تعذر تحليل الصورة. لا تدخل."
         }
     }
