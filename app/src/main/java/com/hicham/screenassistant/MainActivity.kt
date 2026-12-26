@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Build
@@ -24,7 +26,8 @@ import android.widget.TextView
 import android.widget.Toast
 import java.util.UUID
 
-class MainActivity : Activity() {\n    companion object { private const val SCREEN_CAPTURE_REQUEST = 7301 }
+class MainActivity : Activity() {
+    companion object { private const val SCREEN_CAPTURE_REQUEST = 7301 }
     private lateinit var assetInput: EditText
     private lateinit var candlesInput: EditText
     private lateinit var telegramInput: EditText
@@ -44,6 +47,13 @@ class MainActivity : Activity() {\n    companion object { private const val SCRE
     private lateinit var candleCountView: TextView
     private lateinit var sectionHost: LinearLayout
     private lateinit var screenCaptureStatusView: TextView
+    private var ocrReceiverRegistered = false
+    private val ocrReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val text = intent?.getStringExtra(ScreenCaptureService.EXTRA_OCR_TEXT).orEmpty()
+            if (text.isNotBlank()) screenCaptureStatusView.text = "النص المقروء من الشاشة:\n" + text.take(1800)
+        }
+    }
 
     private val sections = linkedMapOf<String, LinearLayout>()
     private val demoGate = PocketOptionDemoGate(
@@ -245,6 +255,24 @@ class MainActivity : Activity() {\n    companion object { private const val SCRE
 
         setContentView(root)
         showSection("التحليل")
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!ocrReceiverRegistered) {
+            val filter = IntentFilter(ScreenCaptureService.ACTION_OCR_RESULT)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(ocrReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            else @Suppress("DEPRECATION") registerReceiver(ocrReceiver, filter)
+            ocrReceiverRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (ocrReceiverRegistered) {
+            unregisterReceiver(ocrReceiver)
+            ocrReceiverRegistered = false
+        }
+        super.onStop()
     }
 
     private fun startScreenMonitoring() {
