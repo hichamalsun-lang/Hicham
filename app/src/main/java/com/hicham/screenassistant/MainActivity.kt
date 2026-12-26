@@ -26,10 +26,16 @@ class MainActivity : Activity() {
     private lateinit var maxLossStreakInput: EditText
     private lateinit var strategySpinner: Spinner
     private lateinit var trailingCheck: CheckBox
+    private lateinit var exitPriceInput: EditText
+    private lateinit var paperLedgerView: TextView
+    private lateinit var paperEngine: PaperTradingEngine
+    private var latestBrainResult: BrainResult? = null
+    private var latestCandles: List<OhlcCandle> = emptyList()
     private val paperRobot = PaperRobotManager()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        paperEngine = PaperTradingEngine(this)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(28, 36, 28, 28)
@@ -37,11 +43,11 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this)
         scroll.addView(page)
         page.addView(TextView(this).apply {
-            text = "Hicham AI Scanner • Brain v0.7"
+            text = "Hicham AI Scanner • Brain v0.8"
             textSize = 25f
         })
         page.addView(TextView(this).apply {
-            text = "تحليل متعدد المصادر + Robot Manager تجريبي مستوحى من Elirox"
+            text = "تحليل متعدد المصادر + Robot Manager + سجل صفقات واختبار رجعي"
             textSize = 14f
         })
         page.addView(label("1) الأصل / الزوج"))
@@ -53,7 +59,7 @@ class MainActivity : Activity() {
         page.addView(assetInput, matchWidth())
         page.addView(label("2) بيانات الشموع OHLC — 60 شمعة على الأقل"))
         page.addView(TextView(this).apply {
-            text = "كل سطر بالترتيب: Open,High,Low,Close\nمن الأقدم إلى الأحدث. مثال: 1.0821,1.0830,1.0818,1.0827"
+            text = "كل سطر بالترتيب: Open,High,Low,Close\nمن الأقدم إلى الأحدث. للاختبار الرجعي اعتبر كل سطر شمعة M1."
             textSize = 13f
         })
         candlesInput = EditText(this).apply {
@@ -78,11 +84,32 @@ class MainActivity : Activity() {
         resultView = TextView(this).apply {
             text = "النتيجة: WAIT\nأدخل 60 شمعة OHLC على الأقل."
             textSize = 17f
-            setPadding(0, 24, 0, 16)
+            setPadding(0, 24, 0, 10)
         }
         page.addView(resultView)
+        page.addView(Button(this).apply {
+            text = "حفظ الإشارة كصفقة تجريبية"
+            setOnClickListener { openPaperTrade() }
+        }, matchWidth())
+        page.addView(label("4) تسوية الصفقة التجريبية"))
+        exitPriceInput = numericField("أدخل سعر الإغلاق بعد انتهاء المدة", "")
+        page.addView(exitPriceInput, matchWidth())
+        page.addView(Button(this).apply {
+            text = "تسجيل سعر الإغلاق وحساب النتيجة"
+            setOnClickListener { settlePaperTrade() }
+        }, matchWidth())
+        paperLedgerView = TextView(this).apply {
+            text = paperEngine.summary() + "\n" + pendingText()
+            textSize = 14f
+            setPadding(0, 12, 0, 12)
+        }
+        page.addView(paperLedgerView)
+        page.addView(Button(this).apply {
+            text = "اختبار رجعي على الشموع المدخلة"
+            setOnClickListener { runBacktest() }
+        }, matchWidth())
 
-        page.addView(label("4) Robot Manager — وضع محاكاة فقط"))
+        page.addView(label("5) Robot Manager — وضع محاكاة فقط"))
         page.addView(TextView(this).apply {
             text = "اختيار ملف الاستراتيجية وإدارة المخاطر. لا يوجد اتصال بالوسيط ولا تنفيذ صفقات حقيقية."
             textSize = 13f
@@ -131,11 +158,7 @@ class MainActivity : Activity() {
         }
         page.addView(robotStatusView)
         page.addView(TextView(this).apply {
-            text = "مهم: تسجيل الربح/الخسارة يدوي لاختبار إدارة الروبوت فقط، وليس نتيجة حقيقية من Pocket Option. لا يوجد مارتينجال أو تداول آلي."
-            textSize = 13f
-        })
-        page.addView(TextView(this).apply {
-            text = "النسخة تجريبية. الإحصاءات وصفية والدرجة ليست احتمال ربح. لا يوجد اتصال تلقائي بتيليجرام أو تنفيذ أوامر. اختبر على حساب تجريبي فقط."
+            text = "مهم: سجل الصفقات محفوظ على الهاتف. نتائج الاختبار الرجعي تعتمد على افتراض شموع M1 وعائد 80% ولا تشمل السبريد أو الانزلاق. لا مارتينجال ولا تنفيذ تداول حقيقي."
             textSize = 13f
             setPadding(0, 18, 0, 12)
         })
@@ -152,7 +175,7 @@ class MainActivity : Activity() {
         hint = title
         setSingleLine(true)
         inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        setText(value)
+        if (value.isNotBlank()) setText(value)
     }
 
     private fun matchWidth() = LinearLayout.LayoutParams(
@@ -161,9 +184,58 @@ class MainActivity : Activity() {
     )
 
     private fun analyze() {
-        val candles = BrainCore.parseCandles(candlesInput.text.toString())
-        val result = BrainCore.analyze(candles, assetInput.text.toString(), telegramInput.text.toString())
-        resultView.text = result.display()
+        try {
+            latestCandles = BrainCore.parseCandles(candlesInput.text.toString())
+            val result = BrainCore.analyze(latestCandles, assetInput.text.toString(), telegramInput.text.toString())
+            latestBrainResult = result
+            resultView.text = result.display()
+        } catch (e: Exception) {
+            latestBrainResult = null
+            resultView.text = "تعذر التحليل: ${e.message ?: "راجع بيانات الشموع."}"
+        }
+    }
+
+    private fun openPaperTrade() {
+        try {
+            val result = latestBrainResult ?: error("حلّل البيانات أولاً.")
+            val stake = stakeInput.text.toString().toDoubleOrNull() ?: 1.0
+            val trade = paperEngine.openFromSignal(result, assetInput.text.toString(), latestCandles, stake)
+            paperLedgerView.text = if (trade == null) {
+                "لم تُفتح صفقة: الإشارة WAIT أو توجد صفقة معلقة بالفعل.\n" + paperEngine.summary() + "\n" + pendingText()
+            } else {
+                "تم حفظ صفقة ${trade.direction} تجريبية عند ${trade.entryPrice} لمدة ${trade.durationMinutes} دقيقة. أدخل سعر الإغلاق بعد انتهاء المدة.\n" +
+                    paperEngine.summary() + "\n" + pendingText()
+            }
+        } catch (e: Exception) {
+            paperLedgerView.text = "تعذر حفظ الصفقة: ${e.message}"
+        }
+    }
+
+    private fun settlePaperTrade() {
+        try {
+            val exit = exitPriceInput.text.toString().toDouble()
+            val closed = paperEngine.settle(exit)
+            paperLedgerView.text = "أغلقت الصفقة: ${closed.direction} | الدخول ${closed.entryPrice} | الخروج $exit | صافي ${"%.2f".format(closed.pnl)}\n" +
+                paperEngine.summary() + "\n" + pendingText()
+        } catch (e: Exception) {
+            paperLedgerView.text = "تعذر التسوية: ${e.message}"
+        }
+    }
+
+    private fun pendingText(): String {
+        val p = paperEngine.pendingTrade() ?: return "لا توجد صفقة معلقة."
+        return "صفقة معلقة: ${p.asset} ${p.direction} | دخول ${p.entryPrice} | مدة ${p.durationMinutes} دقيقة."
+    }
+
+    private fun runBacktest() {
+        try {
+            val candles = BrainCore.parseCandles(candlesInput.text.toString())
+            val stake = stakeInput.text.toString().toDoubleOrNull() ?: 1.0
+            val report = paperEngine.backtest(candles, assetInput.text.toString(), stake)
+            paperLedgerView.text = report.display() + "\n\n" + paperEngine.summary() + "\n" + pendingText()
+        } catch (e: Exception) {
+            paperLedgerView.text = "تعذر الاختبار الرجعي: ${e.message}"
+        }
     }
 
     private fun startPaperRobot() {
