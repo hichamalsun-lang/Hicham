@@ -254,25 +254,29 @@ class MainActivity : Activity() {
         }
 
         setContentView(root)
+        registerOcrReceiver()
         showSection("التحليل")
     }
 
-    override fun onStart() {
-        super.onStart()
+    private fun registerOcrReceiver() {
         if (!ocrReceiverRegistered) {
             val filter = IntentFilter(ScreenCaptureService.ACTION_OCR_RESULT)
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(ocrReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            else @Suppress("DEPRECATION") registerReceiver(ocrReceiver, filter)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(ocrReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(ocrReceiver, filter)
+            }
             ocrReceiverRegistered = true
         }
     }
 
-    override fun onStop() {
+    override fun onDestroy() {
         if (ocrReceiverRegistered) {
             unregisterReceiver(ocrReceiver)
             ocrReceiverRegistered = false
         }
-        super.onStop()
+        super.onDestroy()
     }
 
     private fun startScreenMonitoring() {
