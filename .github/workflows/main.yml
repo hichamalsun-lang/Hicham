@@ -1,4 +1,5 @@
 name: Build Hicham Screen Assistant
+# Rebuild after Kotlin variable-name fix
 
 on:
   workflow_dispatch:
