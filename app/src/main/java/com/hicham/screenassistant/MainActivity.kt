@@ -22,6 +22,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -54,6 +55,8 @@ class MainActivity : Activity() {
     private lateinit var sectionHost: LinearLayout
     private lateinit var screenCaptureStatusView: TextView
     private lateinit var photoAnalysisStatusView: TextView
+    private lateinit var chartPreview: ImageView
+    private lateinit var aiReportHost: LinearLayout
     private var selectedChartBitmap: Bitmap? = null
     private var ocrReceiverRegistered = false
     private var singleScanRequested = false
@@ -129,16 +132,27 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFFEFEFEF.toInt())
         }
         dashboard.addView(resultView, matchWidth())
+        chartPreview = ImageView(this).apply {
+            visibility = View.GONE
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(0xFF151922.toInt())
+            setPadding(4, 4, 4, 4)
+        }
+        dashboard.addView(chartPreview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 520).apply { bottomMargin = 8 })
         photoAnalysisStatusView = TextView(this).apply {
-            text = "اختر صورة شارت من معرض الهاتف ثم اضغط Analyze the Photo."
+            text = "اختر صورة الشارت لتظهر هنا، ثم اضغط Analyze with AI."
             textSize = 14f
+            setTextColor(0xFFFFFFFF.toInt())
             setPadding(12, 12, 12, 12)
-            setBackgroundColor(0xFFEFEFEF.toInt())
+            setBackgroundColor(0xFF252B36.toInt())
         }
         dashboard.addView(photoAnalysisStatusView, matchWidth())
-        dashboard.addView(primaryButton("اختيار صورة من الهاتف") { chooseChartPhoto() }, matchWidth())
-        dashboard.addView(primaryButton("Analyze the Photo") { analyzeSelectedPhoto() }, matchWidth())
-        dashboard.addView(primaryButton("اسكان الشاشة الآن") { showSection("Demo"); startSingleScreenScan() }, matchWidth())
+        dashboard.addView(primaryButton("اختيار صورة الشارت") { chooseChartPhoto() }, matchWidth())
+        dashboard.addView(primaryButton("Analyze with AI") { analyzeSelectedPhoto() }, matchWidth())
+        aiReportHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        dashboard.addView(aiReportHost, matchWidth())
+        dashboard.addView(primaryButton("اسكان الشاشة الحالية") { showSection("Demo"); startSingleScreenScan() }, matchWidth())
         dashboard.addView(primaryButton("تحليل كل المصادر") { analyze() }, matchWidth())
         dashboard.addView(TextView(this).apply {
             text = "تنبيه: درجة توافق الأدلة مقياس داخلي وليست احتمال ربح مثبتاً. WAIT يعني لا دخول."
@@ -290,6 +304,51 @@ class MainActivity : Activity() {
         showSection("التحليل")
     }
 
+
+    private val reportColors = intArrayOf(0xFF35B6FF.toInt(), 0xFFFFB547.toInt(), 0xFFB18CFF.toInt(), 0xFF27C7A5.toInt(), 0xFFFF6F91.toInt())
+
+    private fun addReportHeader(pair: String, trend: String, sentiment: Int, trendColor: Int) {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(0xFF171D27.toInt())
+        }
+        header.addView(TextView(this).apply {
+            text = "PAIR: $pair"
+            textSize = 19f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(0, 0, 0, 8)
+        })
+        header.addView(TextView(this).apply {
+            text = "$trend  •  SENTIMENT $sentiment%"
+            textSize = 21f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(trendColor)
+        })
+        aiReportHost.addView(header, matchWidth())
+    }
+
+    private fun addReportCard(title: String, body: String, titleColor: Int) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14, 12, 14, 14)
+            setBackgroundColor(0xFF202733.toInt())
+        }
+        card.addView(TextView(this).apply {
+            text = title.uppercase()
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(titleColor)
+            setPadding(0, 0, 0, 8)
+        })
+        card.addView(TextView(this).apply {
+            text = body
+            textSize = 14f
+            setTextColor(0xFFFFFFFF.toInt())
+        })
+        aiReportHost.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 9 })
+    }
+
     private fun chooseChartPhoto() {
         try {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -321,30 +380,43 @@ class MainActivity : Activity() {
                         "DOWN" -> "ميل هابط بصرياً"
                         else -> "غير واضح"
                     }
-                    val lines = buildString {
-                        append("قراءة الشموع — ").append(decision).append('\n')
-                        append("الشموع المرصودة: ").append(candleAnalysis.candles.size).append('\n')
-                        candleAnalysis.candles.takeLast(8).forEachIndexed { index, candle ->
-                            append("شمعة ").append(index + 1).append(": ")
-                            append(if (candle.bullish) "صاعدة" else "هابطة")
-                            append(" | الجسم ").append(candle.bodyPercent).append("%")
-                            append(" | الفتيل العلوي ").append(candle.upperWickPercent).append("%")
-                            append(" | السفلي ").append(candle.lowerWickPercent).append("%\n")
-                        }
-                        append("\nمناطق الدعم والمقاومة المرصودة:\n")
-                        if (levels.isEmpty()) append("لم تُكتشف مستويات موثوقة. جرّب صورة أوضح يظهر فيها محور الأسعار بالكامل.\n")
-                        levels.forEach { level ->
-                            append(if (level.kind == "RESISTANCE") "مقاومة" else "دعم")
-                            append(" — ").append(level.priceText ?: "رقم السعر غير مقروء")
-                            append(" | ").append(level.touches).append(" لمسات تقريبية")
-                            append(if (level.priceText == null) " | المستوى بصري تقريبي" else " | الرقم مقروء/مقدر من محور السعر")
-                            append('\n')
-                        }
-                        append("\nملاحظات الشموع: ").append(candleAnalysis.notes.joinToString("؛ "))
-                        append("\n\nالقرار: WAIT — تحليل بصري تجريبي؛ لا تستخدمه وحده لتنفيذ صفقة.")
+                    val bullish = candleAnalysis.candles.count { it.bullish }
+                    val bearish = candleAnalysis.candles.size - bullish
+                    val sentiment = if (candleAnalysis.candles.isEmpty()) 50 else
+                        ((maxOf(bullish, bearish) * 100.0 / candleAnalysis.candles.size).toInt()).coerceIn(50, 95)
+                    val isBull = candleAnalysis.direction == "UP"
+                    val isBear = candleAnalysis.direction == "DOWN"
+                    val pair = Regex("""[A-Z]{3,6}\s*/?\s*[A-Z]{3,6}(?:\s+OTC)?""")
+                        .find(text.text.uppercase())?.value ?: "لم يُقرأ اسم الزوج"
+                    val trend = when { isBull -> "BULLISH"; isBear -> "BEARISH"; else -> "NEUTRAL / WAIT" }
+                    val color = when { isBull -> 0xFF24C879.toInt(); isBear -> 0xFFFF4B55.toInt(); else -> 0xFFFFC857.toInt() }
+                    val candleSummary = "شموع مرصودة: ${candleAnalysis.candles.size} | صاعدة: $bullish | هابطة: $bearish"
+                    val levelSummary = if (levels.isEmpty()) "لم تُحدد مستويات موثوقة من الصورة." else levels.joinToString("\n") {
+                        "${if (it.kind == "RESISTANCE") "مقاومة" else "دعم"}: ${it.priceText ?: "السعر غير مقروء"} — ${it.touches} لمسات تقريبية"
                     }
-                    resultView.text = lines
-                    photoAnalysisStatusView.text = "اكتمل الفحص: شموع " + candleAnalysis.candles.size + " | مستويات " + levels.size + "."
+                    val pattern = when {
+                        candleAnalysis.candles.size < 5 -> "بيانات الشموع غير كافية لتحديد نموذج."
+                        isBull -> "ميل صاعد مبدئي؛ لا يوجد تأكيد كافٍ لنموذج انعكاسي."
+                        isBear -> "ميل هابط مبدئي؛ لا يوجد تأكيد كافٍ لنموذج انعكاسي."
+                        else -> "نموذج غير واضح أو حركة عرضية."
+                    }
+                    val cards = listOf(
+                        "Trading Strategy" to (if (isBull) "مراقبة استمرار الصعود بعد إعادة اختبار الدعم؛ لا دخول قبل تأكيد." else if (isBear) "مراقبة استمرار الهبوط بعد إعادة اختبار المقاومة؛ لا دخول قبل تأكيد." else "WAIT — انتظر وضوح الاتجاه."),
+                        "In Depth Market Breakdown" to "$candleSummary\n$levelSummary",
+                        "Volume and Price Fluctuations" to "حجم التداول الحقيقي غير متاح من لقطة الشاشة ما لم يظهر مؤشر Volume. تذبذب السعر المرئي تقديري من مدى الشموع فقط.",
+                        "Current Market Stage" to (if (isBull || isBear) "اتجاه ${if (isBull) "صاعد" else "هابط"} مبدئي." else "مرحلة غير محسومة / تذبذب."),
+                        "Key Price Thresholds" to levelSummary,
+                        "Price Action and Market Mood" to "الميل: $trend. قراءة الفتائل والأجسام تجريبية وقد تتأثر بألوان المؤشرات.",
+                        "Signal Analysis" to "النتيجة الحالية: WAIT. لا توجد إشارة تداول مؤكدة من تحليل الصورة وحده.",
+                        "Chart Pattern Recognition" to pattern,
+                        "Trend Strength Assessment" to "Sentiment: $sentiment% ${if (isBull) "BULLISH" else if (isBear) "BEARISH" else "غير محسوم"}. هذه نسبة ترجيح بصرية داخلية وليست احتمال نجاح الصفقة.",
+                        "Risk Management" to "لا تستخدم مارتينجال. اختبر على Demo فقط، ولا تخاطر بأموال حقيقية اعتماداً على هذا التقرير."
+                    )
+                    aiReportHost.removeAllViews()
+                    addReportHeader(pair, trend, sentiment, color)
+                    cards.forEachIndexed { index, item -> addReportCard(item.first, item.second, reportColors[index % reportColors.size]) }
+                    resultView.text = "WAIT — $trend | Sentiment $sentiment%\nالتحليل البصري تجريبي وليس توصية مضمونة."
+                    photoAnalysisStatusView.text = "اكتمل التحليل البصري: ${candleAnalysis.candles.size} شمعة مرصودة و${levels.size} مستوى محتمل."
                     recognizer.close()
                 }
                 .addOnFailureListener { error ->
@@ -416,7 +488,10 @@ class MainActivity : Activity() {
                     @Suppress("DEPRECATION")
                     val bitmap = MediaStore.Images.Media.getBitmap(contentResolver, uri)
                     selectedChartBitmap = bitmap
-                    photoAnalysisStatusView.text = "تم اختيار الصورة بنجاح (${bitmap.width}×${bitmap.height}). اضغط Analyze the Photo."
+                    chartPreview.setImageBitmap(bitmap)
+                    chartPreview.visibility = View.VISIBLE
+                    aiReportHost.removeAllViews()
+                    photoAnalysisStatusView.text = "تم اختيار الصورة (${bitmap.width}×${bitmap.height}). راجعها أمامك ثم اضغط Analyze with AI."
                     latestBrainResult = null
                 } catch (e: Exception) {
                     selectedChartBitmap = null
