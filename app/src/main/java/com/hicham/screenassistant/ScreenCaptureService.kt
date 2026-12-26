@@ -11,6 +11,10 @@ import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.atomic.AtomicBoolean
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -23,6 +27,8 @@ class ScreenCaptureService : Service() {
         const val ACTION_STOP = "com.hicham.screenassistant.STOP_CAPTURE"
         const val EXTRA_RESULT_CODE = "capture_result_code"
         const val EXTRA_RESULT_DATA = "capture_result_data"
+        const val ACTION_OCR_RESULT = "com.hicham.screenassistant.OCR_RESULT"
+        const val EXTRA_OCR_TEXT = "ocr_text"
         private const val CHANNEL_ID = "screen_capture"
         private const val NOTIFICATION_ID = 7302
     }
@@ -30,6 +36,9 @@ class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
+    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val processingFrame = AtomicBoolean(false)
+    private var lastFrameAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,7 +86,36 @@ class ScreenCaptureService : Service() {
             val height = metrics.heightPixels.coerceAtLeast(1)
             imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
             imageReader?.setOnImageAvailableListener({ reader ->
-                reader.acquireLatestImage()?.close()
+                val now = System.currentTimeMillis()
+                if (now - lastFrameAt < 1200L || !processingFrame.compareAndSet(false, true)) {
+                    reader.acquireLatestImage()?.close()
+                } else {
+                    val mediaImage = reader.acquireLatestImage()
+                    if (mediaImage == null) {
+                        processingFrame.set(false)
+                    } else {
+                        lastFrameAt = now
+                        try {
+                            val input = InputImage.fromMediaImage(mediaImage, 0)
+                            recognizer.process(input)
+                                .addOnSuccessListener { result ->
+                                    sendBroadcast(Intent(ACTION_OCR_RESULT).setPackage(packageName)
+                                        .putExtra(EXTRA_OCR_TEXT, result.text))
+                                }
+                                .addOnFailureListener {
+                                    sendBroadcast(Intent(ACTION_OCR_RESULT).setPackage(packageName)
+                                        .putExtra(EXTRA_OCR_TEXT, "تعذر قراءة النص من الشاشة."))
+                                }
+                                .addOnCompleteListener {
+                                    mediaImage.close()
+                                    processingFrame.set(false)
+                                }
+                        } catch (_: Exception) {
+                            mediaImage.close()
+                            processingFrame.set(false)
+                        }
+                    }
+                }
             }, Handler(Looper.getMainLooper()))
             virtualDisplay = projection?.createVirtualDisplay(
                 "HichamScreenCapture",
