@@ -265,13 +265,13 @@ class MainActivity : Activity() {
             val gateResult = demoGate.validate(intent)
             if (!gateResult.approved) error(gateResult.reason)
             val orderText = buildString {
-                append("الأمر جاهز — QT DEMO فقط\\n")
-                append("الأصل: ").append(intent.asset).append('\\n')
-                append("الاتجاه: ").append(intent.direction.name).append('\\n')
-                append("المبلغ: $").append("%.2f".format(intent.amount)).append('\\n')
-                append("المدة: ").append(intent.expiryMinutes).append(" دقيقة\\n")
-                append("درجة الإشارة: ").append(result.score).append("/100\\n")
-                append("الحالة: اعتماد محلي فقط؛ لم يُرسل أي أمر إلى Pocket Option.\\n")
+                append("الأمر جاهز — QT DEMO فقط\n")
+                append("الأصل: ").append(intent.asset).append('\n')
+                append("الاتجاه: ").append(intent.direction.name).append('\n')
+                append("المبلغ: $").append("%.2f".format(intent.amount)).append('\n')
+                append("المدة: ").append(intent.expiryMinutes).append(" دقيقة\n")
+                append("درجة الإشارة: ").append(result.score).append("/100\n")
+                append("الحالة: اعتماد محلي فقط؛ لم يُرسل أي أمر إلى Pocket Option.\n")
                 append("افتح المنصة يدوياً، تحقق من Demo، ثم أدخل التفاصيل بنفسك.")
             }
             demoOrderView.text = orderText
