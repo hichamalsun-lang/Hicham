@@ -307,66 +307,31 @@ class MainActivity : Activity() {
             return
         }
         try {
-            // Experimental color-balance hint from the right side of the chart.
-            // This is NOT candle/OHLC recognition and must not be treated as a trading signal.
-            val left = (bitmap.width * 0.58f).toInt().coerceIn(0, bitmap.width - 1)
-            val right = (bitmap.width * 0.96f).toInt().coerceIn(left + 1, bitmap.width)
-            val top = (bitmap.height * 0.18f).toInt().coerceAtLeast(0)
-            val bottom = (bitmap.height * 0.86f).toInt().coerceAtMost(bitmap.height)
-            var green = 0
-            var red = 0
-            val stepX = (bitmap.width / 600).coerceAtLeast(1)
-            val stepY = (bitmap.height / 600).coerceAtLeast(1)
-            for (y in top until bottom step stepY) {
-                for (x in left until right step stepX) {
-                    val pixel = bitmap.getPixel(x, y)
-                    val r = android.graphics.Color.red(pixel)
-                    val g = android.graphics.Color.green(pixel)
-                    val b = android.graphics.Color.blue(pixel)
-                    if (g > r * 1.30 && g > b * 1.12 && g > 80) green++
-                    if (r > g * 1.30 && r > b * 1.12 && r > 80) red++
-                }
-            }
-            val total = green + red
-            val greenShare = if (total == 0) 0.0 else green.toDouble() / total
-            val redShare = if (total == 0) 0.0 else red.toDouble() / total
-            val decision: String
-            val reason: String
-            val duration: String
-            when {
-                total < 100 -> {
-                    decision = "WAIT"
-                    reason = "لم يتم رصد عدد كافٍ من البكسلات الحمراء أو الخضراء في منطقة الشارت؛ الصورة أو ألوانها غير واضحة للتحليل."
-                    duration = "لا توجد مدة — لا دخول"
-                }
-                greenShare >= 0.78 -> {
-                    decision = "CALL"
-                    reason = "في الجزء الأيمن من الصورة، البكسلات الخضراء تمثل ${"%.0f".format(greenShare * 100)}% من البكسلات الملونة المرصودة. هذا ميل لوني صاعد فقط، وليس تأكيداً لاتجاه الشموع."
-                    duration = "1 دقيقة (اختبار بصري فقط)"
-                }
-                redShare >= 0.78 -> {
-                    decision = "PUT"
-                    reason = "في الجزء الأيمن من الصورة، البكسلات الحمراء تمثل ${"%.0f".format(redShare * 100)}% من البكسلات الملونة المرصودة. هذا ميل لوني هابط فقط، وليس تأكيداً لاتجاه الشموع."
-                    duration = "1 دقيقة (اختبار بصري فقط)"
-                }
-                else -> {
-                    decision = "WAIT"
-                    reason = "الألوان الحمراء والخضراء متقاربة أو لا يوجد تفوق واضح؛ لذلك لا توجد أفضلية كافية لاختيار CALL أو PUT."
-                    duration = "لا توجد مدة — لا دخول"
-                }
-            }
-            val details = buildString {
-                append(decision).append(" — ").append(reason).append('\n')
-                append("أخضر: ").append(green).append(" | أحمر: ").append(red).append('\n')
-                append("المدة المقترحة للاختبار: ").append(duration).append('\n')
-                append("تنبيه: النتيجة تجريبية من توازن الألوان في الصورة فقط؛ التطبيق لا يقرأ الشموع والفتائل أو الدعوم والمقاومات بدقة، ولا تنفذ صفقة حقيقية بناءً عليها.")
-            }
+            val analysis = CandleImageAnalyzer.analyze(bitmap)
             latestBrainResult = null
-            resultView.text = details
-            photoAnalysisStatusView.text = "انتهى فحص الصورة. القرار: " + decision + "\n" + reason
+            val decision = when (analysis.direction) {
+                "UP" -> "ميل صاعد بصرياً"
+                "DOWN" -> "ميل هابط بصرياً"
+                else -> "غير واضح"
+            }
+            val lines = buildString {
+                append("قراءة الشموع من الصورة — ").append(decision).append('\n')
+                append("الشموع المرصودة: ").append(analysis.candles.size).append('\n')
+                analysis.candles.takeLast(8).forEachIndexed { index, candle ->
+                    append("شمعة ").append(index + 1).append(": ")
+                    append(if (candle.bullish) "صاعدة" else "هابطة")
+                    append(" | الجسم ").append(candle.bodyPercent).append("%")
+                    append(" | الفتيل العلوي ").append(candle.upperWickPercent).append("%")
+                    append(" | السفلي ").append(candle.lowerWickPercent).append("%\n")
+                }
+                append("\nملاحظات: ").append(analysis.notes.joinToString("؛ "))
+                append("\n\nالقرار: WAIT — هذه قراءة بصرية تجريبية وليست إشارة تداول. لا تدخل صفقة بناءً عليها.")
+            }
+            resultView.text = lines
+            photoAnalysisStatusView.text = "اكتمل فحص الشموع: " + analysis.candles.size + " شمعة مرصودة. القرار الآمن الحالي WAIT."
             showSection("التحليل")
         } catch (e: Exception) {
-            photoAnalysisStatusView.text = "تعذر تحليل الصورة: ${e.message}"
+            photoAnalysisStatusView.text = "تعذر تحليل الشموع: ${e.message}"
             resultView.text = "WAIT — تعذر تحليل الصورة. لا تدخل."
         }
     }
