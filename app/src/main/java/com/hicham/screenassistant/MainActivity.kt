@@ -200,8 +200,18 @@ class MainActivity : Activity() {
         market.addView(primaryButton("حفظ البيانات والعودة للتحليل") { showSection("التحليل") }, matchWidth())
 
         // 3. Telegram recommendations
-        val telegram = makeSection("توصيات Telegram", "الصق نص التوصية كما وصلك. هذا الحقل اختياري.")
-        telegramInput = textField("مثال: EURUSD OTC CALL M1", "", singleLine = false)
+        val telegram = makeSection("توصيات Telegram", "المصادر المختارة للتوصيات. الاستقبال التلقائي يتطلب ربط Bot API ومنح البوت صلاحية الوصول لكل قناة.")
+        telegram.addView(TextView(this).apply {
+            text = "المصادر المختارة — بانتظار الربط الفعلي:\\n" +
+                "1) https://t.me/jamesmartinsignalsfree — قناة عامة\\n" +
+                "2) https://t.me/pocket_option_live — قناة عامة\\n" +
+                "3) https://t.me/+i1AoavK4ZvA3Y2Vh — رابط دعوة خاص، يحتاج انضماماً وصلاحية وصول\\n\\n" +
+                "ملاحظة: وجود الرابط وحده لا يتيح قراءة الرسائل. لن تُحسب دقة أي قناة قبل وصول رسائلها ووجود بيانات سعر موثوقة للتحقق."
+            textSize = 13f
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(0xFFEFEFEF.toInt())
+        }, matchWidth())
+        telegramInput = textField("الصق نص التوصية هنا للتحليل اليدوي مؤقتاً", "", singleLine = false)
         telegramInput.minLines = 4
         telegram.addView(telegramInput, matchWidth())
         telegram.addView(primaryButton("تحليل التوصية مع السوق") { analyze(); showSection("التحليل") }, matchWidth())
