@@ -52,7 +52,8 @@ class MainActivity : Activity() {
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val text = intent?.getStringExtra(ScreenCaptureService.EXTRA_OCR_TEXT).orEmpty()
-            if (text.isNotBlank()) screenCaptureStatusView.text = "النص المقروء من الشاشة:\n" + text.take(1800)
+            screenCaptureStatusView.text = if (text.isBlank()) "لم يظهر نص مقروء في اللقطة. تأكد أن شاشة المنصة ظاهرة ثم أعد الاسكان." else (if (singleScanRequested) "نتيجة الاسكان:\\n" else "النص المقروء من الشاشة:\\n") + text.take(1800)
+            singleScanRequested = false
         }
     }
 
